@@ -4,6 +4,7 @@ from fastapi.responses import ORJSONResponse
 import logging
 
 from app.core.config import settings
+from app.core.logging import configure_logging
 from app.api.chat import router as chat_router
 
 
@@ -26,7 +27,7 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-logging.basicConfig(level=getattr(logging, settings.LOG_LEVEL.upper(), logging.INFO))
+configure_logging(settings.LOG_LEVEL)
 
 app.include_router(chat_router, prefix="/api/v1", tags=["chatbot"])
 

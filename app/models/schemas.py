@@ -7,6 +7,7 @@ class AnalysisContext(BaseModel):
     summary: Optional[str] = Field(None, description="소견/요약")
     similar_diseases: List[str] = Field(default_factory=list, description="유사질환 목록")
     refined_symptoms: Optional[str] = Field(None, description="정제된 증상 문장")
+    doctor_script: Optional[str] = Field(None, description="의사에게 전달할 문구")
 
 
 class InitSessionRequest(BaseModel):
@@ -40,4 +41,3 @@ class SessionSnapshot(BaseModel):
 class ResetRequest(BaseModel):
     session_id: str
     mode: Literal["history", "all"] = "history"  # history: keep context, all: remove session entirely
-

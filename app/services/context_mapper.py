@@ -1,5 +1,35 @@
 from typing import Any, Dict, List
 from app.models.schemas import AnalysisContext
+from typing import Optional
+
+
+def _extract_doctor_script(payload: Dict[str, Any]) -> Optional[str]:
+    # Prefer explicit keys if present
+    candidate_keys = [
+        "doctor_script",
+        "say_to_doctor",
+        "doctor_talk",
+        "talk_to_doctor",
+        "doctor_message",
+        "doctor_note",
+        "doctor_communication",
+        "what_to_say_to_doctor",
+        "things_to_tell_doctor",
+        "how_to_tell_doctor",
+    ]
+    for key in candidate_keys:
+        val = payload.get(key)
+        if isinstance(val, str) and val.strip():
+            return val.strip()
+
+    # Check nested metadata
+    md = payload.get("metadata") or {}
+    for key in candidate_keys:
+        val = md.get(key)
+        if isinstance(val, str) and val.strip():
+            return val.strip()
+
+    return None
 
 
 def _extract_similar(payload: Dict[str, Any]) -> List[str]:
@@ -55,11 +85,12 @@ def map_to_context(payload: Dict[str, Any]) -> AnalysisContext:
         or None
     )
     similar = _extract_similar(payload)
+    doctor_script = _extract_doctor_script(payload)
 
     return AnalysisContext(
         diagnosis=str(diagnosis),
         summary=str(summary) if summary is not None else None,
         similar_diseases=similar,
         refined_symptoms=str(refined_symptoms) if refined_symptoms is not None else None,
+        doctor_script=str(doctor_script) if doctor_script is not None else None,
     )
-
