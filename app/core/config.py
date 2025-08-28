@@ -10,7 +10,7 @@ class Settings(BaseSettings):
     MODEL: str = os.getenv("MODEL", "gpt-4o-mini")
     LOG_LEVEL: str = os.getenv("LOG_LEVEL", "info")
     HOST: str = os.getenv("HOST", "0.0.0.0")
-    PORT: int = int(os.getenv("PORT", "8010"))
+    PORT: int = int(os.getenv("PORT", "8003"))
     ALLOWED_ORIGINS: str = os.getenv("ALLOWED_ORIGINS", "http://localhost:5173,http://localhost:3000")
 
     # Optional Rerank settings (kept to avoid extra env validation errors)

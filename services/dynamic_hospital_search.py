@@ -47,7 +47,7 @@ class DynamicHospitalSearch:
 
     async def analyze_unified_query_intent(self, user_query: str, session_context: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
         """
-        통합 질의 분석: 병원 검색 vs 질환 정보 질문 구분
+        통합 질의 분석: 개인 컨텍스트 vs 병원 검색 vs 질환 정보 질문 구분
         
         Args:
             user_query: 사용자 질문
@@ -57,10 +57,22 @@ class DynamicHospitalSearch:
             통합 분석 결과
         """
         try:
-            # 1. 병원 검색 의도 분석
+            # 1. 개인 컨텍스트 정보 질문인지 AI 분석
+            personal_context_analysis = await self.analyze_personal_context_query(user_query, session_context)
+            personal_confidence = personal_context_analysis.get("confidence", 0.0)
+            
+            # 개인 컨텍스트 질문이 확실한 경우 바로 반환
+            if personal_context_analysis.get("is_personal_context", False) and personal_confidence > 0.7:
+                return {
+                    "query_type": "personal_context",
+                    "confidence": personal_confidence,
+                    "reasoning": f"개인 컨텍스트 질문 (신뢰도: {personal_confidence})"
+                }
+            
+            # 2. 병원 검색 의도 분석
             hospital_analysis = await self.analyze_query_intent(user_query, session_context)
             
-            # 2. 질환 정보 질문 분석
+            # 3. 질환 정보 질문 분석
             disease_analysis = await self.disease_search.analyze_disease_query(user_query, session_context)
             
             # 3. 의도 결정 로직
@@ -148,6 +160,124 @@ class DynamicHospitalSearch:
                 "hospital_analysis": {"is_hospital_query": False, "confidence": 0.3},
                 "disease_analysis": {"is_disease_query": False, "confidence": 0.3},
                 "reasoning": f"분석 오류, 기본 처리: {e}"
+            }
+
+    async def analyze_personal_context_query(self, user_query: str, session_context: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+        """
+        AI를 사용하여 사용자 질문이 개인 세션 컨텍스트 관련인지 분석
+        
+        Args:
+            user_query: 사용자 질문
+            session_context: 세션 컨텍스트
+            
+        Returns:
+            개인 컨텍스트 분석 결과
+        """
+        try:
+            # 세션 컨텍스트가 없으면 개인 질문일 가능성 낮음
+            if not session_context:
+                return {
+                    "is_personal_context": False,
+                    "confidence": 0.1,
+                    "reasoning": "세션 컨텍스트 없음"
+                }
+            
+            # 세션 컨텍스트 정보 구성
+            ctx_parts = []
+            diagnosis = str(session_context.get("diagnosis", "")).strip()
+            similar_diseases = session_context.get("similar_diseases", [])
+            refined_symptoms = str(session_context.get("refined_symptoms", "")).strip()
+            doctor_script = str(session_context.get("doctor_script", "")).strip()
+            
+            if diagnosis:
+                ctx_parts.append(f"진단명: {diagnosis}")
+            if similar_diseases:
+                similar_text = ", ".join([str(s) for s in similar_diseases]) if isinstance(similar_diseases, list) else str(similar_diseases)
+                ctx_parts.append(f"유사질환: {similar_text}")
+            if refined_symptoms:
+                ctx_parts.append(f"정리된 증상: {refined_symptoms}")
+            if doctor_script:
+                ctx_parts.append(f"의사 전달사항: {doctor_script}")
+            
+            if not ctx_parts:
+                return {
+                    "is_personal_context": False,
+                    "confidence": 0.1,
+                    "reasoning": "세션 컨텍스트 정보 없음"
+                }
+            
+            ctx_text = "\n".join(ctx_parts)
+            
+            system_prompt = """
+당신은 사용자 질문 분석 전문가입니다.
+사용자의 질문이 개인 세션 컨텍스트(분석 결과)에 관한 것인지 판단하세요.
+
+개인 컨텍스트 질문의 특징:
+1. 내 진단, 내 결과, 내 증상에 대한 질문
+2. 분석 결과에서 언급된 유사질환에 대한 질문
+3. 의사에게 전달할 문구/내용에 대한 질문
+4. 내 증상 정리 내용에 대한 질문
+5. "내가", "나의", "이번 분석에서" 등의 개인적 표현
+
+일반적인 의학 정보 질문과 구분:
+- 개인 컨텍스트: "내 진단이 뭐야?", "유사질환에 대해 알려줘", "의사에게 뭐라고 말하지?"
+- 일반 의학 정보: "이 병이 뭐야?", "치료 방법은?", "원인이 뭐야?"
+
+다음 JSON 형태로만 응답하세요:
+{
+    "is_personal_context": true/false,
+    "confidence": 0.0-1.0,
+    "reasoning": "판단 근거"
+}
+"""
+            
+            user_prompt = f"""
+사용자 질문: {user_query}
+
+세션 컨텍스트:
+{ctx_text}
+
+위 정보를 바탕으로 사용자 질문이 개인 세션 컨텍스트에 관한 것인지 분석해주세요.
+"""
+            
+            response = await retry_openai(
+                self.openai_client.chat.completions.create,
+                model=MODEL,
+                messages=[
+                    {"role": "system", "content": system_prompt},
+                    {"role": "user", "content": user_prompt}
+                ],
+                temperature=0.1,
+            )
+            
+            analysis_text = response.choices[0].message.content.strip()
+            
+            # JSON 파싱
+            parsed = parse_json_object(analysis_text)
+            if parsed is not None:
+                # 신뢰도 검증
+                confidence = float(parsed.get("confidence", 0.0))
+                confidence = max(0.0, min(1.0, confidence))  # 0-1 범위로 제한
+                
+                return {
+                    "is_personal_context": bool(parsed.get("is_personal_context", False)),
+                    "confidence": confidence,
+                    "reasoning": str(parsed.get("reasoning", "AI 분석 완료"))
+                }
+            
+            # 파싱 실패 시 기본값
+            return {
+                "is_personal_context": False,
+                "confidence": 0.3,
+                "reasoning": "JSON 파싱 실패"
+            }
+            
+        except Exception as e:
+            logger.error(f"개인 컨텍스트 분석 실패: {e}")
+            return {
+                "is_personal_context": False,
+                "confidence": 0.0,
+                "reasoning": f"분석 오류: {e}"
             }
 
     async def analyze_query_intent(self, user_query: str, session_context: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
