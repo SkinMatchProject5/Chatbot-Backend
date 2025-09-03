@@ -1,0 +1,14 @@
+version: "3.9"
+services:
+  chatbot_backend:
+    build: .
+    image: skinmatch/chatbot-backend:latest
+    environment:
+      - PORT=8003
+      - LOG_LEVEL=info
+      # - OPENAI_API_KEY=replace_me
+      # - ALLOWED_ORIGINS=http://localhost:3000
+    ports:
+      - "8003:8003"
+    restart: unless-stopped
+

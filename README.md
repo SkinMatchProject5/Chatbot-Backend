@@ -13,7 +13,7 @@ pip install -r requirements.txt
 cp .env.example .env
 
 # 서버 시작
-uvicorn app.main:app --reload --port 8010
+uvicorn app.main:app --reload --port 8003
 ```
 
 ## 환경변수 설정 (.env)
